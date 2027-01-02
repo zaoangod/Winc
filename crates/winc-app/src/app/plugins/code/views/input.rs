@@ -2,13 +2,13 @@
 
 use super::*;
 use text::{Link, Selection};
-use winit::keyboard::{Key, NamedKey};
+use winit::keyboard::{Key, ModifiersState, NamedKey};
 
 pub(super) struct Gesture {
     pub(super) view: u64,
     snapshot: u64,
     start: (f32, f32),
-    extending: bool,
+    modifiers: ModifiersState,
     link: Option<(usize, usize, Link)>,
     pub(super) moved: bool,
     pub(super) count: u8,
@@ -254,7 +254,7 @@ impl App {
             return Some(true);
         }
         let (i, x, y) = m.point(pos)?;
-        if self.jump_modifier() && m.live.is_some() && m.book.as_ref().is_some_and(|b| b.mapped) {
+        if self.command_held() && m.live.is_some() && m.book.as_ref().is_some_and(|b| b.mapped) {
             return Some(true);
         }
         v.layers
@@ -263,14 +263,6 @@ impl App {
             .bounds
             .contains(x, y)
             .then_some(false)
-    }
-
-    fn jump_modifier(&self) -> bool {
-        if cfg!(target_os = "macos") {
-            self.pointer.modifiers.super_key()
-        } else {
-            self.pointer.modifiers.control_key()
-        }
     }
 
     /// 在普通页面文字之前定位视口内的文字。
@@ -295,7 +287,8 @@ impl App {
                 return true;
             }
         }
-        let shift = self.pointer.modifiers.shift_key();
+        let modifiers = self.pointer.modifiers;
+        let shift = modifiers.shift_key();
         let count = if shift {
             1
         } else {
@@ -331,7 +324,7 @@ impl App {
             view,
             snapshot: m.snapshot,
             start: pos,
-            extending: shift,
+            modifiers,
             link: if count == 1 && !shift {
                 m.link(&v.layers, pos)
             } else {
@@ -404,8 +397,7 @@ impl App {
         {
             return;
         }
-        let shift = self.pointer.modifiers.shift_key();
-        let primary = self.jump_modifier();
+        let primary = Self::command_modifier(d.modifiers);
         let Some(v) = self.views_mut() else { return };
         let Some(m) = v.mounts.iter_mut().find(|m| m.view == d.view) else {
             return;
@@ -413,7 +405,7 @@ impl App {
         if m.snapshot != d.snapshot {
             return;
         }
-        if d.link.is_none() && !d.extending && !shift {
+        if d.link.is_none() && !d.modifiers.shift_key() {
             if primary && m.jump_at(pos) {
                 let plugin = m.plugin.clone();
                 self.code_interacted(&plugin);
@@ -427,11 +419,17 @@ impl App {
             return;
         };
         if let Some(point) = m.point(pos) {
-            self.follow_document_link(d.view, link, point);
+            self.follow_document_link(d.view, link, point, d.modifiers);
         }
     }
 
-    fn follow_document_link(&mut self, view: u64, link: Link, (index, x, y): (usize, f32, f32)) {
+    fn follow_document_link(
+        &mut self,
+        view: u64,
+        link: Link,
+        (index, x, y): (usize, f32, f32),
+        modifiers: ModifiersState,
+    ) {
         match link {
             Link::Id(id) => {
                 let Some(m) = self
@@ -440,7 +438,9 @@ impl App {
                 else {
                     return;
                 };
+                let modifiers = editor_keys::modifier_names(modifiers);
                 let position = Json::object([
+                    ("modifiers", modifiers),
                     ("view", number(view)),
                     ("snapshot", number(m.snapshot)),
                     (
@@ -668,7 +668,7 @@ impl App {
         {
             let point = (*i, rect.x + rect.w / 2., rect.y + rect.h / 2.);
             let link = link.clone();
-            self.follow_document_link(view, link, point);
+            self.follow_document_link(view, link, point, self.pointer.modifiers);
             return true;
         }
         m.port.link = None;

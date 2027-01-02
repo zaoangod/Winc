@@ -15,6 +15,7 @@ mod typeset;
 
 pub(in crate::app::plugins) use media::{decode, image_mime, valid_key};
 
+use super::menus::{self, optional};
 use super::messages::{MAX_TEXT, append_plain, clip, openable, plain, valid_id};
 use crate::app::plugins::pages::controls::{HIGH, InputKeys, InputKind};
 use crate::app::plugins::pages::{
@@ -209,11 +210,14 @@ impl<'a> Reader<'a> {
         {
             return None;
         }
-        if let NodeKind::Box { click, drop, .. } = &mut kind
+        if let NodeKind::Box {
+            click, drop, menu, ..
+        } = &mut kind
             && id.is_none_or(|id| self.ids.contains(id))
         {
             *click = false;
             *drop = false;
+            *menu = Default::default();
         }
         if kind.is_container() && depth >= MAX_DEPTH {
             return None;
@@ -646,6 +650,9 @@ fn kind(item: &Json, id: Option<&str>, reader: &mut Reader) -> Option<NodeKind> 
                 None | Some(Json::Null) => None,
                 Some(backdrop) => Some(media::backdrop(backdrop)?),
             };
+            let menu = optional(item, "menu", |menu| {
+                menus::read(menu, |icon| reader.icons.symbol(icon))
+            })?;
             let style = item.get("style").and_then(Json::as_str);
             let card = style == Some("card");
             let surface = style == Some("surface");
@@ -658,6 +665,7 @@ fn kind(item: &Json, id: Option<&str>, reader: &mut Reader) -> Option<NodeKind> 
                 click: flag(item, "click") && id.is_some(),
                 selected: !card && !surface && !rail && flag(item, "selected"),
                 drop: flag(item, "drop") && id.is_some(),
+                menu: menu.filter(|_| id.is_some()).unwrap_or_default().into(),
                 card: card.then(|| flag(item, "selected")),
                 surface,
                 rail,

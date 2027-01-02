@@ -98,7 +98,7 @@ impl FileEnv {
         hash.update(bytes);
         Ok(Self {
             pairs,
-            approval: format!("envFile:{:x}", hash.finalize()),
+            approval: format!("envFile:{}", crate::digest::hex(hash.finalize())),
         })
     }
 

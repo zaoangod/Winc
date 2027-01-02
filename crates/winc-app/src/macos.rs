@@ -55,9 +55,10 @@ pub use text_input::{
     InputContext, hook_text_input, show_definition, system_word_at, with_inserted_text,
 };
 pub use updates::{check as check_for_updates, start as start_updates};
+pub(crate) use window::watch_app_visibility;
 pub use window::{
-    TrafficLights, has_sheet, keep_title_bar_drags, make_invisible, mouse_location, os_version,
-    preferred_language, reduce_motion, show_without_focus, sync_apple_languages,
+    TrafficLights, cancel_sheet, has_sheet, keep_title_bar_drags, make_invisible, mouse_location,
+    os_version, preferred_language, reduce_motion, show_without_focus, sync_apple_languages,
     title_bar_double_click, topmost_at_cursor, under_cursor, window_corner_radii,
 };
 pub use window_menu::{add_window_menus, relocalize_window_menus};

@@ -20,9 +20,9 @@ pub(super) use tree::after_removal;
 mod typeset;
 
 pub(crate) use super::interface::{Icon as ButtonImage, IconPixels};
-use controls::{Controls, InputKind};
+use controls::{Controls, InputKind, QueuedChange};
 pub(crate) use item_tree::{
-    ItemIcon, ItemTree, MAX_TREE_DEPTH, MAX_TREE_ITEMS, TreeItem, TreeState,
+    ItemIcon, ItemTree, MAX_TREE_DEPTH, MAX_TREE_ITEMS, Pick, TreeItem, TreeState,
 };
 
 pub(crate) use media::{
@@ -468,8 +468,9 @@ impl PluginPage {
             PageEvent::Input { id, value } => value.applies() && self.editing.persists(id, true),
             PageEvent::Activate(id)
             | PageEvent::ViewClick(id, _)
-            | PageEvent::Click(id)
+            | PageEvent::Click(id, _)
             | PageEvent::ClickItem { id, .. }
+            | PageEvent::NodeMenu { id, .. }
             | PageEvent::Expand { id, .. }
             | PageEvent::Submit { id, .. } => self.editing.persists(id, false),
             PageEvent::Change { id, .. } => self.editing.control(id, self.widget(id)),
@@ -778,8 +779,8 @@ pub(crate) struct PluginPages {
     pub(super) views: std::collections::HashMap<u32, (String, code::CodePage)>,
     /// 下一个新侧栏页面的视图序号。
     pub(super) next_view: u32,
-    /// 尚未发出的控件改动：（标签，控件标识，属性，值），同一控件的同一属性只留最新的值。
-    changes: Vec<(DocumentId, Arc<str>, &'static str, Json)>,
+    /// 尚未发出的控件改动，同一控件的同一属性只留最新的值。
+    changes: Vec<QueuedChange>,
 }
 
 /// 尚未发出的一项控件改动：（标签，插件，页面，事件）。
@@ -853,26 +854,6 @@ impl PluginPages {
         }
     }
 
-    /// 记下标签 `doc` 中控件 `id` 的属性 `property` 改为 `value`，留待合并发送。
-    pub(crate) fn queue_change(
-        &mut self,
-        doc: DocumentId,
-        id: Arc<str>,
-        property: &'static str,
-        value: Json,
-    ) {
-        let position = self
-            .queued
-            .entry((doc, id.clone(), property))
-            .or_insert(self.changes.len());
-        if let Some(change) = self.changes.get_mut(*position) {
-            change.3 = value;
-        } else {
-            self.changes.push((doc, id, property, value));
-        }
-        self.pending = true;
-    }
-
     /// 只取出指定标签的文字输入，控件拖动仍按帧合并。
     pub(super) fn field_events(&mut self, doc: DocumentId) -> Vec<PageEvent> {
         let mut events = Vec::new();
@@ -892,51 +873,6 @@ impl PluginPages {
         }
         self.pending = !self.edited.is_empty() || !self.changes.is_empty();
         events
-    }
-
-    /// 只取出即将关闭的页面上的事件，其他页面继续合并。
-    pub(super) fn closing_events(&mut self, doc: DocumentId) -> Vec<PageEvent> {
-        let mut events = self.field_events(doc);
-        if self.changes.is_empty() {
-            return events;
-        }
-        self.changes.retain(|(owner, id, property, value)| {
-            if *owner != doc {
-                return true;
-            }
-            events.push(PageEvent::Change {
-                id: id.to_string(),
-                property,
-                value: value.clone(),
-            });
-            false
-        });
-        self.queued.clear();
-        self.queued.extend(
-            self.changes
-                .iter()
-                .enumerate()
-                .map(|(i, (doc, id, property, _))| ((*doc, id.clone(), *property), i)),
-        );
-        events
-    }
-
-    /// 取出尚未发出的控件改动，标签已关闭的改动被丢弃。
-    pub(crate) fn take_value_changes(&mut self) -> Vec<PendingChange> {
-        self.pending = !self.edited.is_empty();
-        self.queued.clear();
-        let changes = std::mem::take(&mut self.changes);
-        (changes.into_iter())
-            .filter_map(|(doc, id, property, value)| {
-                let page = self.get(doc)?;
-                let event = PageEvent::Change {
-                    id: id.to_string(),
-                    property,
-                    value,
-                };
-                Some((doc, page.plugin.clone(), page.page.clone(), event))
-            })
-            .collect()
     }
 
     /// 取出各页面输入框尚未发出的改动：（标签，插件，页面，输入框标识，文字）。
@@ -971,14 +907,6 @@ impl PluginPages {
             }
         }
         changes
-    }
-
-    pub(super) fn removed(&mut self, doc: DocumentId, removal: &(String, usize, usize, bool)) {
-        for (target, group, property, value) in &mut self.changes {
-            if *target == doc && *property == "selected" && **group == removal.0 {
-                remap_selection(value, removal);
-            }
-        }
     }
 
     /// 登记有文字变化的页面。
@@ -1080,7 +1008,8 @@ impl PluginPages {
         self.storage.bytes += page.field_bytes;
         self.storage
             .retire(std::mem::replace(&mut page.state, state));
-        Some(page)
+        self.reconcile_selection(at);
+        Some(&mut self.pages[at])
     }
 
     /// 同一次运行的图片库只计费一次，最后一个引用关闭时释放。

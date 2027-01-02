@@ -5,8 +5,6 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
-
 use winc_backend::fs::Metadata;
 use winc_config::plugin::{self, PROJECT_PYTHON, fill, server_name};
 use winc_config::{ConfigProblem, Json, LspOptionsError, LspServer, project_config_path};
@@ -166,7 +164,7 @@ fn project_servers(source: &Path, options: Servers) -> ProjectServers {
                     .map(|v| ("initializationOptions", v.clone())),
             ];
             let json = Json::object(fields.into_iter().flatten()).compact();
-            let digest = format!("{:x}", Sha256::digest(json.as_bytes()));
+            let digest = crate::digest::sha256(json);
             Some((
                 name,
                 Arc::new(ProjectOptions {

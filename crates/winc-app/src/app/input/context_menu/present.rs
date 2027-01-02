@@ -42,6 +42,7 @@ impl App {
                 targets::page_grouped_options(options.len(), groups.as_deref())
             }
             MenuTarget::PluginNotes(menu) => menu.entries(),
+            MenuTarget::PageNode(menu) => menu.entries(),
             &MenuTarget::AddLanguage(task) => self.tool_language_menu(task),
             MenuTarget::AddDebugLanguage => self.debug_language_menu(),
             MenuTarget::DebugLanguage(id) => self.debugger_menu(id),

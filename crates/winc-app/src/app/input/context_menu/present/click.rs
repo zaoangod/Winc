@@ -92,9 +92,7 @@ impl App {
             MenuTarget::Tab(doc.id)
         } else if self.plugins.is_some()
             && let Some(doc) = self.page_at(x, y).or_else(|| self.docked_page_at(x, y))
-            && let Some(target) = self
-                .page_image_context_target(doc, x, y)
-                .or_else(|| self.page_copy_target(doc))
+            && let Some(target) = self.page_context_target(doc, x, y)
         {
             target
         } else if self.tabs.new_tab.contains(x, y) {

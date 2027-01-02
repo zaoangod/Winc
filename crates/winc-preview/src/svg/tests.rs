@@ -118,9 +118,17 @@ fn use_bombs_and_self_references_stay_bounded() {
             <g id="a"><rect width="2" height="4"/><use href="#a" x="2"/></g></svg>"##;
     assert_eq!((alpha(svg, 4, 4, 1, 1), alpha(svg, 4, 4, 3, 1)), (255, 0));
 
-    // 同一张图被多次引用：只解码一次，各处共用同一份像素。
+    // [href] 只隐藏无前缀的引用，绘图工具的私有属性也不参与选择器匹配和 id 查找。
+    // 原图和 xlink:href 引用共用同一份像素。
     let svg = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><image id="i" width="2" height="2" href="data:image/png;base64,{PNG}"/><use href="#i" x="2"/></svg>"##
+        r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+                xmlns:meta="urn:editor" width="4" height="4">
+            <style>use[href], #hidden, .hidden {{ display: none }}</style>
+            <image meta:id="hidden" id="i" width="2" height="2" href="data:image/png;base64,{PNG}"/>
+            <use meta:class="hidden" xlink:href="#i" x="2"/>
+            <use href="#i" y="2"/>
+            <use meta:href="#i" x="2" y="2"/>
+        </svg>"##
     );
     let drawing = Drawing::parse(&svg, None, None).unwrap();
     let images: Vec<&Arc<Pixels>> = drawing

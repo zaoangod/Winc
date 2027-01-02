@@ -91,6 +91,11 @@ impl App {
                     self.plugin_note_chosen(&notes, index);
                 }
             }
+            MenuTarget::PageNode(menu) => {
+                if let MenuCommand::PageOption(index) = command {
+                    self.page_menu_chosen(&menu, index);
+                }
+            }
             MenuTarget::PageSelect(doc, id, options, ..) => {
                 if let MenuCommand::PageOption(index) = command {
                     self.choose_page_option(doc, &id, &options, index);
@@ -1301,6 +1306,7 @@ impl App {
             MenuCommand::PastePlain => self.paste_plain(),
             MenuCommand::Format => self.format_active(),
             MenuCommand::FormatSelection => self.format_selection(),
+            MenuCommand::FormatSelectionWith => self.open_format_selection_language_menu(),
             MenuCommand::Fix => self.fix_active(),
             MenuCommand::CompareWithClipboard | MenuCommand::CompareSelectionWithClipboard => {
                 self.compare_with_clipboard()

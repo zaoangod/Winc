@@ -394,10 +394,15 @@ impl Plan {
                 plan.task = self.task;
                 plan.hint = plan.preset_hint(preset, None);
                 plan.indent = self.indent;
-                if let Some(range) = &self.range
-                    && let Err(e) = plan.restrict(range)
-                {
-                    return Some(Err(e));
+                if let Some(range) = &self.range {
+                    let restricted = if self.fragment {
+                        plan.restrict_fragment(range)
+                    } else {
+                        plan.restrict(range)
+                    };
+                    if let Err(e) = restricted {
+                        return Some(Err(e));
+                    }
                 }
                 return Some(Ok(plan));
             }
@@ -445,19 +450,45 @@ impl Plan {
         if !self.is_guess()
             && let Err(unsupported) = self.range_args()
         {
-            if (self.auto.is_some() && self.language.id != "markdown")
-                || self.args.iter().any(|a| a == ESLINT_DRY_RUN)
-            {
+            if self.auto.is_some() && self.language.id != "markdown" {
                 return Err(unsupported);
             }
-            if passes_file(&self.args) || uses_temp_file(&self.args) {
-                let tool = self.tool();
-                let message = t!("format-range-reads-file", tool = tool.as_ref());
-                return Err(FormatError::Unavailable(message));
-            }
+            self.check_fragment_supported()?;
             self.fragment = true;
         }
         self.range = Some(range.clone());
+        Ok(())
+    }
+
+    /// 强制按片段方式只格式化 `range` 这一区段，即使工具本身支持区段参数（用于跨语言格式化
+    /// 混排文本中的选中片段）。
+    ///
+    /// # Errors
+    ///
+    /// 命令处理整个文件（读磁盘上的文件或用临时文件），或输出不是修好的全文时返回
+    /// [`FormatError::Unavailable`]。
+    pub fn restrict_fragment(&mut self, range: &FormatRange) -> Result<(), FormatError> {
+        if !self.is_guess() {
+            self.check_fragment_supported()?;
+        }
+        self.fragment = true;
+        self.range = Some(range.clone());
+        Ok(())
+    }
+
+    fn check_fragment_supported(&self) -> Result<(), FormatError> {
+        if self.args.iter().any(|a| a == ESLINT_DRY_RUN) {
+            let tool = self.tool();
+            return Err(FormatError::Unavailable(t!(
+                "format-no-range",
+                tool = tool.as_ref()
+            )));
+        }
+        if passes_file(&self.args) || uses_temp_file(&self.args) {
+            let tool = self.tool();
+            let message = t!("format-range-reads-file", tool = tool.as_ref());
+            return Err(FormatError::Unavailable(message));
+        }
         Ok(())
     }
 
@@ -549,7 +580,7 @@ impl Survey {
         configured: Option<&str>,
         origin: Origin<'_>,
     ) -> Result<Plan, FormatError> {
-        if language.id == "text" {
+        if language.id == "text" && configured.is_none() {
             return Err(FormatError::Unavailable(
                 t!("format-unknown-language").to_owned(),
             ));
@@ -1412,40 +1443,6 @@ impl Document {
         match &self.text {
             Content::Rope(rope) => Ok(rope.clone()),
             Content::Large(_) => Err(t!("format-file-too-large").to_owned()),
-        }
-    }
-
-    /// 当前大文件是否允许仅因「超长行」只读而被内置流式格式化器改写。
-    fn large_format_allowed(&self) -> bool {
-        self.is_overlong_large_only() || self.readonly_reason().is_none()
-    }
-
-    /// 是否支持流式格式化当前大文档（含仅因超长行只读打开的单行大文件）。
-    pub fn can_format_large(&self) -> bool {
-        matches!(&self.text, Content::Large(large) if large.is_utf8())
-            && self.large_format_allowed()
-    }
-
-    /// 返回要交给内置流式格式化器的大文件内容（深拷贝文件句柄和片段表）。
-    ///
-    /// 允许仅因「存在超长行」而只读打开的 UTF-8 大文件（如单行压缩 JSON）直接格式化，格式化
-    /// 换行后自动恢复可编辑；其他只读原因（用户锁定、二进制、非 UTF-8 等）仍拒绝。
-    ///
-    /// # Errors
-    ///
-    /// 文档不可格式化、不是 UTF-8 大文件或复制文件句柄失败时返回原因。
-    pub fn large_format_source(&self) -> Result<LargeText, String> {
-        if !self.large_format_allowed()
-            && let Some(reason) = self.readonly_reason()
-        {
-            return Err(reason.to_owned());
-        }
-        match &self.text {
-            Content::Large(large) if large.is_utf8() => {
-                large.try_clone().map_err(|e| e.to_string())
-            }
-            Content::Large(_) => Err(t!("editor-readonly-not-utf8").to_owned()),
-            Content::Rope(_) => Err(t!("format-file-too-large").to_owned()),
         }
     }
 

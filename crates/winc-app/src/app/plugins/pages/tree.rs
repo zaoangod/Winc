@@ -15,6 +15,7 @@ mod storage;
 use storage::Index;
 pub(crate) use storage::Nodes;
 
+use super::code::menus::PageMenu;
 use super::code::views::CanvasSpec;
 use super::controls::{Caption, InputKeys, InputKind, Widget};
 use super::item_tree::{ItemTree, MAX_TREE_ITEMS};
@@ -314,6 +315,8 @@ pub(crate) enum NodeKind {
         selected: bool,
         /// 是否接收放下的文件，需要标识。
         drop: bool,
+        /// 右键菜单，需要标识，没有时为空。
+        menu: PageMenu,
         /// 是否横排。横排时放不下的子节点换到下一行。
         row: bool,
         /// 子节点之间的间距（逻辑像素），没有时按节点种类而定。
@@ -739,6 +742,15 @@ impl TextTarget {
             },
             hash: node.hash,
         }))
+    }
+
+    /// 是否在 `tree` 的容器 `id` 中。
+    pub(crate) fn inside(&self, tree: &PageTree, id: &str) -> bool {
+        let own = match &self.id {
+            Some(id) => tree.path(id),
+            None => Some(&*self.path),
+        };
+        (own.zip(tree.path(id))).is_some_and(|(own, outer)| own.starts_with(outer))
     }
 
     /// 删除前面的兄弟节点时，沿共享子树核对匿名节点的新位置。

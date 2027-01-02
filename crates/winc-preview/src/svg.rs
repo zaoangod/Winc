@@ -625,6 +625,13 @@ pub(super) fn svg_dimensions(root: Node) -> (f32, f32, [f32; 4]) {
     (width, height, view_box.unwrap_or([0.0, 0.0, width, height]))
 }
 
+/// 只读取无命名空间的属性。`Node::attribute("href")` 按本地名称查找，也会命中 `xlink:href`。
+fn plain_attr<'a>(node: Node<'a, '_>, name: &str) -> Option<&'a str> {
+    node.attributes()
+        .find(|a| a.name() == name && a.namespace().is_none())
+        .map(|a| a.value())
+}
+
 /// 收集 SVG 子树内的 `id` 索引与 `<style>` 规则表，并报告是否出现无法解析的选择器。
 fn collect_ids_and_styles<'a, 'input>(
     root: Node<'a, 'input>,
@@ -633,7 +640,7 @@ fn collect_ids_and_styles<'a, 'input>(
     let mut sheet = css::Sheet::default();
     let mut unknown_css = false;
     for node in root.descendants().filter(Node::is_element) {
-        if let Some(id) = node.attribute("id") {
+        if let Some(id) = plain_attr(node, "id") {
             ids.entry(id).or_insert(node);
         }
         if node.tag_name().name() == "style" {
@@ -979,11 +986,16 @@ fn units(
     Some(Affine([b[2], 0.0, 0.0, b[3], b[0], b[1]]))
 }
 
-/// 返回元素的 `href`（或旧写法 `xlink:href`）指向的 id；不是以 `#` 开头的片段引用时返回 `None`。
-fn href<'a>(node: Node<'a, '_>) -> Option<&'a str> {
+/// 先读取 `xlink:href`，没有时读取无命名空间的 `href`。
+fn link_href<'a>(node: Node<'a, '_>) -> Option<&'a str> {
     node.attribute((XLINK, "href"))
-        .or_else(|| node.attribute("href"))
-        .and_then(|h| h.trim().strip_prefix('#'))
+        .or_else(|| plain_attr(node, "href"))
+        .map(str::trim)
+}
+
+/// 返回元素引用的片段 id。
+fn href<'a>(node: Node<'a, '_>) -> Option<&'a str> {
+    link_href(node)?.strip_prefix('#')
 }
 
 /// 解析比例：`0.5` 和 `50%` 都表示一半。

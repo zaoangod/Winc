@@ -374,6 +374,7 @@ pub(super) fn draw_ready(app: &mut App, frame: &mut Frame<'_>, doc: DocumentId, 
             float_row.h = pop_h;
             let pop_rect = Rect::new(paint.left + float_row.x, pop_y, float_row.w, pop_h);
             let hit_start = app.hits.plugin_page.len();
+            let context_start = app.hits.page_contexts.len();
             draw_card(
                 frame,
                 &app.palette,
@@ -391,10 +392,11 @@ pub(super) fn draw_ready(app: &mut App, frame: &mut Frame<'_>, doc: DocumentId, 
             paint.base = saved_base;
             paint.area = saved_area;
             paint.ring = saved_ring;
-            let hit_end = app.hits.plugin_page.len();
-            app.hits
-                .page_popovers
-                .push((pop_rect.intersect(area), hit_start..hit_end));
+            app.hits.page_popovers.push(PagePopover {
+                rect: pop_rect.intersect(area),
+                controls: hit_start..app.hits.plugin_page.len(),
+                contexts: context_start..app.hits.page_contexts.len(),
+            });
         }
         paint.drawing_float = false;
     }

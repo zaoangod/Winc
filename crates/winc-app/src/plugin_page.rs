@@ -206,6 +206,8 @@ pub(crate) enum RowKind {
         hover_reveal: bool,
         /// 接收放下的文件时发回插件的标识。
         drop: Option<Arc<str>>,
+        /// 有右键菜单时为节点的标识。
+        menu: Option<Arc<str>>,
         /// 卡片的选中状态。
         card: Option<bool>,
         /// 是否用无边框轻底色表面绘制。
@@ -630,9 +632,9 @@ pub(crate) struct CellTokens {
     /// 后台任务是否已提交，任务满额时在以后的帧中重试。
     pub started: bool,
     /// 后台任务写入的逐字节词法类别。
-    pub result: Arc<std::sync::OnceLock<Vec<winc_syntax::TokenKind>>>,
+    pub result: Arc<std::sync::OnceLock<Vec<(winc_syntax::TokenKind, winc_syntax::TokenScope)>>>,
     /// 结果写入之前使用的逐字节词法类别。
-    pub interim: Vec<winc_syntax::TokenKind>,
+    pub interim: Vec<(winc_syntax::TokenKind, winc_syntax::TokenScope)>,
 }
 
 /// 由窗格布局持有的输入框绘制缓存。

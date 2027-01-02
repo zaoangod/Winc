@@ -36,6 +36,9 @@ pub(super) fn draw(
         toolbar::draw(app, frame, paint, id, bar, area, clip)
     });
     let clip = area.intersect(clip);
+    app.hits
+        .page_contexts
+        .push((clip, paint.doc, PageContext::Document));
     let scale = frame.scale();
     let p = app.palette.clone();
     let mut picture = false;

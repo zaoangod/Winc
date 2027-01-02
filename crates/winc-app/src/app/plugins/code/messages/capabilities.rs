@@ -3,7 +3,7 @@
 use super::*;
 use crate::app::editor::format as formatting;
 use crate::app::plugins::code::{
-    self, colors, completion, documents, language, lifetime, nodes, process, terminals,
+    self, colors, completion, documents, language, lifetime, menus, nodes, process, terminals,
 };
 use crate::app::plugins::pages::controls::InputKeys;
 use crate::app::plugins::{page_images, pages};
@@ -107,6 +107,8 @@ fn limits() -> Json {
         ("treeDepth", number(pages::MAX_TREE_DEPTH)),
         ("treeItemId", number(nodes::item_tree::MAX_ITEM_ID)),
         ("treeItemText", number(nodes::item_tree::MAX_ITEM_TEXT)),
+        ("treeMenus", number(nodes::item_tree::MAX_MENUS)),
+        ("nodeMenu", number(menus::MAX_ITEMS)),
         ("gap", Json::Number(nodes::MAX_GAP)),
         ("options", number(nodes::controls::MAX_OPTIONS)),
         ("dropdown", number(nodes::controls::MAX_DROPDOWN)),
@@ -132,7 +134,7 @@ fn limits() -> Json {
         ("decorations", number(annotations::MAX_ITEMS)),
         ("decorationText", number(annotations::MAX_TEXT)),
         ("decorationTooltip", number(annotations::MAX_TOOLTIP)),
-        ("decorationMenu", number(annotations::MAX_MENU)),
+        ("decorationMenu", number(menus::MAX_ITEMS)),
         ("decorationIcons", number(annotations::icons::MAX_FILES)),
         ("diagnosticFiles", number(diagnostics::MAX_FILES)),
         ("diagnostics", number(diagnostics::MAX_ITEMS)),
@@ -287,6 +289,7 @@ pub(in crate::app::plugins::code) fn capabilities() -> Json {
                 "winc/click",
                 "winc/activate",
                 "winc/selectionMenu",
+                "winc/nodeMenu",
                 "winc/focused",
                 "winc/scrolled",
                 "winc/input",
@@ -389,7 +392,7 @@ pub(in crate::app::plugins::code) fn capabilities() -> Json {
                 ),
                 (
                     "box",
-                    "id direction gap children style selected maxHeight anchor grow align activate backdrop click drop reveal open float scroll",
+                    "id direction gap children style selected maxHeight anchor grow align activate backdrop click drop reveal open float scroll menu menu.id menu.title menu.icon menu.disabled",
                 ),
                 (
                     "tabs",
@@ -397,7 +400,7 @@ pub(in crate::app::plugins::code) fn capabilities() -> Json {
                 ),
                 (
                     "tree",
-                    "id selected scrollX items items.id items.text items.spans items.detail items.icon items.file items.mark items.count items.tooltip items.expanded items.expandable items.items",
+                    "id selected scrollX items items.id items.text items.spans items.detail items.icon items.file items.mark items.count items.tooltip items.expanded items.expandable items.items items.menu menus menus.id menus.title menus.icon menus.disabled",
                 ),
             ]),
         ),
@@ -432,14 +435,18 @@ pub(in crate::app::plugins::code) fn capabilities() -> Json {
                 ("winc/pageMoved", "page tab path remote width height"),
                 (
                     "winc/click",
-                    "tab id item url version view snapshot position",
+                    "page tab id item url version view snapshot position modifiers",
                 ),
                 ("winc/activate", "page tab id version"),
                 ("winc/selectionMenu", "page tab id text node"),
+                ("winc/nodeMenu", "page tab id item entry version"),
                 ("winc/submit", "tab version"),
                 ("winc/key", "page tab id key"),
                 ("winc/paste", "page tab id mime data"),
-                ("winc/drop", "page tab id paths folders"),
+                (
+                    "winc/drop",
+                    "page tab id paths folders remote.host remote.path remoteFolders.host remoteFolders.path",
+                ),
                 ("winc/chooseFile", "title extensions multiple paths"),
                 (
                     "winc/applyEdit",
@@ -451,7 +458,7 @@ pub(in crate::app::plugins::code) fn capabilities() -> Json {
                 ),
                 ("winc/scrollEditor", "document line place applied"),
                 ("winc/input", "tab version"),
-                ("winc/change", "tab item version"),
+                ("winc/change", "page tab id property value item version"),
                 ("winc/viewLayout", "view snapshot page tab id input"),
                 (
                     "winc/viewTile",
@@ -546,11 +553,12 @@ pub(in crate::app::plugins::code) fn capabilities() -> Json {
                 ("winc/getSecret", "key value"),
                 ("winc/showTerminal", "id"),
                 ("winc/closeTerminal", "id"),
-                ("winc/lspServers", "document servers.name servers.encoding"),
+                (language::SERVERS, "document servers.name servers.encoding"),
                 (
-                    "winc/lspRequest",
+                    language::REQUEST,
                     "document revision method params server result encoding",
                 ),
+                (language::RESTART, "document restarted"),
                 ("winc/runCommand", "command ran"),
                 ("winc/sendKeys", "keys"),
                 (

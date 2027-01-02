@@ -39,6 +39,7 @@ impl App {
                         MenuLabel::plain(items.get(i).map_or("", |(_, text)| text.as_str()))
                     }
                     Some(MenuTarget::PluginNotes(menu)) => MenuLabel::plain(menu.title(i)),
+                    Some(MenuTarget::PageNode(menu)) => MenuLabel::plain(menu.title(i)),
                     _ => MenuLabel::plain(""),
                 }
             }

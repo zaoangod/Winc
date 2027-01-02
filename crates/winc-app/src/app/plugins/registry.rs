@@ -3,16 +3,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use sha2::{Digest, Sha256};
 use winc_backend::fs;
 use winc_config::{Json, RegistrySource, RegistryStatus, plugin};
 use winc_editor::format::Cancel;
-use winc_i18n::{Locale, t};
+use winc_i18n::t;
 use winc_preview::zip::Archive;
 
 use super::community::{CommunityError, github};
 use super::install::{self, InstallPlugin, invalid, io_problem};
 use super::sources::plugin_dir_name;
+use crate::digest::sha256;
 use crate::web::Failure;
 
 /// Winc 官方主服务提供的插件索引（支持 gzip 压缩与 `ETag` 缓存）；不可用时自动回退到 GitHub。
@@ -111,7 +111,10 @@ fn categories(item: &Json) -> Vec<plugin::Category> {
     found
 }
 
-fn localized(values: &BTreeMap<String, String>, locale: Locale) -> Option<&str> {
+fn localized<'a>(
+    values: &'a BTreeMap<String, String>,
+    locale: &plugin::PluginLocale,
+) -> Option<&'a str> {
     plugin::fallback_tags(values.keys().map(String::as_str), locale)
         .into_iter()
         .find_map(|key| values.get(key))
@@ -208,11 +211,11 @@ impl Entry {
         })
     }
 
-    pub(super) fn name(&self, locale: Locale) -> &str {
+    pub(super) fn name(&self, locale: &plugin::PluginLocale) -> &str {
         localized(&self.names, locale).unwrap_or(&self.id)
     }
 
-    pub(super) fn description(&self, locale: Locale) -> &str {
+    pub(super) fn description(&self, locale: &plugin::PluginLocale) -> &str {
         localized(&self.descriptions, locale).unwrap_or_default()
     }
 
@@ -498,10 +501,7 @@ fn extract(
             return Err(invalid());
         }
         total += size;
-        files.insert(
-            name.to_owned(),
-            Json::String(format!("{:x}", Sha256::digest(&data))),
-        );
+        files.insert(name.to_owned(), Json::String(sha256(&data)));
         let dest = into.join(relative);
         fs::create_dir_all(dest.parent().ok_or_else(invalid)?).map_err(io_problem)?;
         fs::create_new(&dest, &data).map_err(io_problem)?;
@@ -511,7 +511,7 @@ fn extract(
     }
     let mut map = Json::Object(files).write(0);
     map.push('\n');
-    if format!("{:x}", Sha256::digest(map.as_bytes())) != entry.digest {
+    if sha256(map) != entry.digest {
         return Err(t!("settings-plugin-registry-mismatch").to_owned());
     }
     Ok(())
@@ -554,7 +554,7 @@ pub(super) fn prepare(
     {
         return Err(invalid());
     }
-    prepared.archive_sha256 = Some(format!("{:x}", Sha256::digest(bytes)));
+    prepared.archive_sha256 = Some(sha256(bytes));
     prepared.git_source.as_mut().ok_or_else(invalid)?.registry = Some(Box::new(RegistrySource {
         identity: Some(entry.identity),
         status: entry.status.clone(),

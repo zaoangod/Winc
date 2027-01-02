@@ -98,6 +98,9 @@ pub const DIRECTORY_ICON_FIELDS: &[&str] = &["icon", "directoryNames"];
 /// 终端程序图标条目的键。
 pub const AGENT_ICON_FIELDS: &[&str] = &["icon", "names"];
 
+/// 为内置语言改用词法规则的语言条目的键。
+pub const BUILT_IN_LANGUAGE_FIELDS: &[&str] = &["id", "grammar"];
+
 /// 声明新语言的语言条目的键。
 pub const LANGUAGE_DEFINITION_FIELDS: &[&str] = &[
     "id",
@@ -291,7 +294,9 @@ pub const ROW_WHEN_FIELDS: &[&str] = &[
 ];
 
 /// 菜单项条目的键。
-pub const MENU_FIELDS: &[&str] = &["command", "where", "title", "icon", "position", "when"];
+pub const MENU_FIELDS: &[&str] = &[
+    "command", "where", "title", "icon", "position", "group", "when",
+];
 
 /// 菜单项 `position` 的取值。
 pub const MENU_POSITIONS: &[&str] = &["start", "end"];

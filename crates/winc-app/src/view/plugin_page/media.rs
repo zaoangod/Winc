@@ -90,8 +90,8 @@ pub(super) fn draw(
         }
     }
     app.hits
-        .page_media
-        .push((clip, paint.doc, media.source.clone()));
+        .page_contexts
+        .push((clip, paint.doc, PageContext::Image(media.source.clone())));
     if !media.hotspots.is_empty() {
         let index = app.hits.page_images.len();
         app.hits

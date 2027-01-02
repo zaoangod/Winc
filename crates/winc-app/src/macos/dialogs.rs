@@ -75,8 +75,7 @@ pub fn show_panel_many(
     // 先 retain 一次交给完成回调持有，回调用完连同 block 一起释放。block 的签名和
     // `completionHandler:` 要求的 `void (^)(NSModalResponse)` 一致，NSModalResponse 是 NSInteger。
     unsafe {
-        let sheet: *mut AnyObject = msg_send![ns_window, attachedSheet];
-        if !sheet.is_null() {
+        if super::window::attached_sheet(ns_window).is_some() {
             return false;
         }
 
@@ -784,8 +783,7 @@ pub fn alert(
     // 交给完成回调持有，回调用完连同 block 一起释放。`setHasDestructiveAction:` 是 macOS 11
     // 才存在的，先检查再发送。block 签名与 `void (^)(NSModalResponse)` 一致。
     unsafe {
-        let sheet: *mut AnyObject = msg_send![ns_window, attachedSheet];
-        if !sheet.is_null() {
+        if super::window::attached_sheet(ns_window).is_some() {
             return false;
         }
 
@@ -838,6 +836,9 @@ pub fn alert(
             }
         }
 
+        let cancel = buttons
+            .iter()
+            .position(|button| button.key == Some(("\u{1b}", 0)));
         let keep = alert.clone();
         let handler = RcBlock::new(move |response: isize| {
             // 没有勾选框时 `suppressionButton` 仍然存在，只是不显示，读出的状态总是未勾选。
@@ -850,6 +851,9 @@ pub fn alert(
             // NSAlertFirstButtonReturn = 1000，后续按钮依次加 1。
             if let Ok(index) = usize::try_from(response - 1000) {
                 done(index, checked);
+            } else if let Some(index) = cancel {
+                // 系统中止不代表点了默认按钮，也不应记住勾选框。
+                done(index, false);
             }
         });
         let () = msg_send![

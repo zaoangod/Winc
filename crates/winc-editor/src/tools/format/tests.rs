@@ -696,3 +696,64 @@ fn json_budget_counts_all_selections_and_detects_bad_input() {
         Err(JsonError::Invalid(17))
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn plain_text_runs_only_with_explicit_command_and_fragment_mode_ignores_range_args() {
+    let dir = scratch("text-and-fragment");
+    let bin = dir.join("bin");
+    fake_tool(
+        &bin,
+        "prettier",
+        r#"case "$*" in *--range-start*) exit 2;; esac; tr a-z A-Z"#,
+    );
+    let formatter = formatter(&bin);
+    let txt = dir.join("notes.txt");
+    let mut survey = Survey::default();
+
+    let plain = winc_syntax::detect("");
+    // 纯文本未配置命令时仍拒绝，不参与自动探测。
+    assert!(matches!(
+        survey.plan(Task::Format, plain, &txt, None, None),
+        Err(FormatError::Unavailable(_))
+    ));
+    // 显式配置命令后允许格式化纯文本。
+    let plan = survey
+        .plan(Task::Format, plain, &txt, None, Some("tr a-z A-Z"))
+        .unwrap();
+    let out = formatter
+        .run(
+            Job {
+                plan,
+                text: Rope::from_str("hello\n"),
+                line_ending: LineEnding::Lf,
+                timeout: TOOL_TIMEOUT,
+            },
+            &Cancel::default(),
+        )
+        .unwrap();
+    assert_eq!(out.changes[0].inserted, "HELLO\n");
+
+    // 跨语言片段格式化强制走 `fragment` 模式，即使 prettier 本身支持 `--range-start`。
+    let file = dir.join("snippet.json");
+    let raw = "prefix {\"a\":1} suffix\n";
+    let text = Rope::from_str(raw);
+    let start = raw.find("{\"a\":1}").unwrap();
+    let end = start + "{\"a\":1}".len();
+    let range = FormatRange::new(&text, start, end);
+    let mut plan = Plan::new(language("json"), &file, None, Some("prettier")).unwrap();
+    plan.restrict_fragment(&range).unwrap();
+    assert!(plan.fragment);
+    let out = formatter
+        .run(
+            Job {
+                plan,
+                text,
+                line_ending: LineEnding::Lf,
+                timeout: TOOL_TIMEOUT,
+            },
+            &Cancel::default(),
+        )
+        .unwrap();
+    assert_eq!(out.changes[0].inserted, "prefix {\"A\":1} suffix");
+}

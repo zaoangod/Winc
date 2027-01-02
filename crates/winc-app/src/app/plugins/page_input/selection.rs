@@ -370,7 +370,7 @@ impl App {
 
     /// 全选与复制只作用于焦点所在的页面节点。
     pub(in crate::app) fn page_text_action(&mut self, doc: DocumentId, all: bool) {
-        if self.document_text_action(doc, all) {
+        if self.document_text_action(doc, all) || all && self.select_all_tree_items(doc) {
             return;
         }
         let Some(page) = self.plugin_page_mut(doc) else {

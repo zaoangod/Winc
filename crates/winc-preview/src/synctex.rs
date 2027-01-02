@@ -3,6 +3,8 @@
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
+use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
+
 /// 1 个 PostScript 点（bp）是多少 TeX 的 sp。
 const SP_PER_BP: f64 = 65781.76;
 /// 读入的对照最大的字节数（解压后）。
@@ -340,12 +342,12 @@ fn encoding_from_dir(inputs: &[&[u8]], dir: &Path) -> Option<&'static encoding_r
 
 /// 用 `chardetng` 对非 ASCII 的 `Input:` 路径猜测本地编码。
 fn guess_encoding(inputs: &[&[u8]], region: Option<&str>) -> &'static encoding_rs::Encoding {
-    let mut detector = chardetng::EncodingDetector::new();
+    let mut detector = EncodingDetector::new(Iso2022JpDetection::Allow);
     for (i, path) in inputs.iter().enumerate() {
         detector.feed(path, false);
         detector.feed(b"\n", i + 1 == inputs.len());
     }
-    let guess = detector.guess(region.map(str::as_bytes), false);
+    let guess = detector.guess(region.map(str::as_bytes), Utf8Detection::Deny);
     if guess == encoding_rs::GBK {
         encoding_rs::GB18030
     } else {

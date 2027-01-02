@@ -113,13 +113,32 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
     } else {
         app.caches.highlight_pending |= doc.update_brackets(tab_width, BRACKET_BUDGET);
     }
+    // 闪烁局部重绘时，只提取脏区涉及的行。折叠、选区和高亮进度仍按整个视口计算。
+    let offset = (scroll - first_row as f64) as f32 * lh;
+    let painted = if app.frame.incremental.partial && motion_ref.is_none() {
+        let dirty = frame.damage_rect();
+        // 物理像素边界向外各留一个像素，行内仍按实际裁剪区判断。
+        let line_at = |px: u32| {
+            let y = px as f32 / frame.scale() - layout.text.y + offset;
+            doc.line_of_row(first_row + (y / lh) as usize)
+        };
+        line_at(dirty.y.saturating_sub(1))..line_at(dirty.y + dirty.height) + 1
+    } else {
+        0..count
+    };
+    let paint_range =
+        |range: &Range<usize>| range.start.max(painted.start)..range.end.min(painted.end);
     let mut visible_tokens = Vec::new();
+    let large = doc.is_large();
     for range in &segments {
-        let last = range.end.saturating_sub(1);
-        app.caches.highlight_pending |= !doc.prepare_highlight(last);
-        for line in range.clone() {
+        app.caches.highlight_pending |= !doc.prepare_visible_highlight(range.end - 1);
+        for line in paint_range(range) {
             let mut tokens = Vec::new();
-            doc.highlight_tokens(line, &mut tokens);
+            if large {
+                display_tokens(doc, line, &mut tokens);
+            } else {
+                doc.highlight_tokens(line, &mut tokens);
+            }
             visible_tokens.push(tokens);
         }
     }
@@ -255,7 +274,7 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
             segments: &segments,
             visible: visible.clone(),
             first_row,
-            offset: (scroll - first_row as f64) as f32 * lh,
+            offset,
             motion: motion_ref,
             hidden,
             turning: motion_ref.map(|m| (doc.line_of_row(m.rows.start - 1), m.reveal())),
@@ -349,11 +368,8 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
                 }
             });
         let mut visible_tokens = visible_tokens.iter();
-        for range in &segments {
+        for range in segments.iter().map(paint_range).filter(|r| !r.is_empty()) {
             text.visit_lines(range.start, read_cap, |line, line_start, content| {
-                if line >= range.end {
-                    return ControlFlow::Break(());
-                }
                 let tokens = visible_tokens.next().map_or(&[][..], Vec::as_slice);
                 let mut draw = |frame: &mut Frame<'_>| {
                     screen.draw_line(frame, &mut scratch, line, line_start, content, tokens)
@@ -368,7 +384,11 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
                         None => draw(frame),
                     }
                 });
-                ControlFlow::Continue(())
+                if line + 1 == range.end {
+                    ControlFlow::Break(())
+                } else {
+                    ControlFlow::Continue(())
+                }
             });
         }
 
@@ -548,9 +568,8 @@ struct HorizontalGuide {
 struct Scratch {
     chars: Vec<char>,
     composing: Vec<char>,
-    /// 按列对齐时各字符的单元格位置和所属的列。
+    /// 按列对齐时各字符的单元格位置。
     cells: Vec<usize>,
-    fields: Vec<usize>,
     tokens: Vec<Token>,
     /// 逐行复用的语义标记合并缓冲区。
     merged_tokens: Vec<Token>,
@@ -606,7 +625,6 @@ impl Scratch {
             chars: Vec::with_capacity(256),
             composing: Vec::new(),
             cells: Vec::new(),
-            fields: Vec::new(),
             tokens: Vec::with_capacity(32),
             merged_tokens: Vec::new(),
             number: String::new(),
@@ -667,8 +685,8 @@ struct Row<'r> {
     parts: Range<usize>,
     /// 自动换行时的分段。
     breaks: Breaks,
-    /// 按列对齐时各字符的单元格位置、所属的列和分隔符。
-    aligned: Option<(&'r [usize], &'r [usize], char)>,
+    /// 按列对齐时各字符的单元格位置。
+    aligned: Option<&'r [usize]>,
     /// 各字符之前内联提示的虚拟宽度；按窗口读取的长行和截断的行没有提示。
     gaps: text::Gaps<'r>,
     /// 组字前同列的内联提示宽度，以及已计入 `gaps` 的组字排版。
@@ -916,7 +934,7 @@ impl Screen<'_> {
                 continue;
             }
             if breaks.as_ref().is_none_or(|&(l, _)| l != line) {
-                let whole = (!self.doc.is_long_line(line)).then(|| self.doc.line_breaks(line));
+                let whole = (!self.doc.has_long_rows(line)).then(|| self.doc.line_breaks(line));
                 breaks = Some((line, whole));
             }
             let part = match &breaks {

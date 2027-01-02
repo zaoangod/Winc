@@ -217,7 +217,7 @@ pub(super) fn project_allowed(
     hash.update(folder.as_os_str().as_encoded_bytes());
     hash.update([0]);
     hash.update(scope.compact());
-    format!("on:{:x}", hash.finalize())
+    format!("on:{}", crate::digest::hex(hash.finalize()))
 }
 
 /// 返回记录用户是否允许项目 `root` 开启插件 `id` 的键。项目设置来自目录中的文件，开启用户已

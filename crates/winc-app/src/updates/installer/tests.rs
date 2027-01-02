@@ -98,7 +98,7 @@ fn retrying_package_locks_still_rejects_changed_contents() {
         .env("WINC_UPDATE_PARENT", i32::MAX.to_string())
         .env("WINC_UPDATE_EXE", dir.join("winc.exe"))
         .env("WINC_UPDATE_SETUP", &setup)
-        .env("WINC_UPDATE_SHA256", digest(b"verified"))
+        .env("WINC_UPDATE_SHA256", sha256(b"verified"))
         .env("WINC_UPDATE_KIND", "nsis")
         .env("WINC_UPDATE_RELAUNCH", "0")
         .output()

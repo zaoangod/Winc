@@ -48,7 +48,7 @@ pub(super) fn draw(
         .plugin_page_mut(paint.doc)
         .and_then(|page| page.view.trees.get_mut(id))
     {
-        ringed &= state.selected().is_none();
+        ringed &= state.cursor_in(&rows.tree).is_none();
         if !paint.background && paint.save_offsets {
             state.view_h = area.h;
         }
@@ -77,7 +77,7 @@ pub(super) fn draw(
 
     // 同一列表的可见行共用分段宽度缓冲，纯文本名称不分配空间。
     let mut widths = Vec::new();
-    for (row, item) in rows.iter_from(first) {
+    for (row, at, item) in rows.iter_from(first) {
         let y = slot.y + row as f32 * TREE_ROW;
         if y >= area.bottom() {
             break;
@@ -90,7 +90,7 @@ pub(super) fn draw(
         };
         let state = (app.plugin_page(paint.doc)).and_then(|page| page.view.trees.get(id));
         let look = Look {
-            selected: state.is_some_and(|state| state.marks(item)),
+            selected: state.is_some_and(|state| state.marks(&rows.tree, at)),
             focused,
             flush,
             hovered: app.pointer.hover == Hover::PluginPage(app.hits.plugin_page.len()),

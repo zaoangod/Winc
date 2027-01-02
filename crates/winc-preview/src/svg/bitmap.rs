@@ -51,11 +51,7 @@ impl<'a, 'input> Parser<'a, 'input> {
         if !props.visible {
             return;
         }
-        let Some(link) = node
-            .attribute((XLINK, "href"))
-            .or_else(|| node.attribute("href"))
-            .map(str::trim)
-        else {
+        let Some(link) = link_href(node) else {
             return;
         };
         let loaded = if let Some(cached) = self.preloaded.and_then(|map| map.get(link)) {

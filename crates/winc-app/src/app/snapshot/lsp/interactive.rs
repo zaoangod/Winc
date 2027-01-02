@@ -65,6 +65,7 @@ fn diff_semantic_highlighting_applies_only_to_synced_editable_side() {
             start: 3,
             end: 7,
             kind: winc_syntax::TokenKind::Function,
+            scope: winc_syntax::TokenScope::PLAIN,
         }];
         let mut merged = Vec::new();
         app.lsp_highlight_line(doc, 0, 0, 7, &mut tokens, &mut merged);
@@ -203,13 +204,14 @@ fn diff_navigation_uses_the_selected_file_without_a_tab() {
 #[test]
 fn workspace_symbols_follow_a_restarted_server() {
     let (app, dir, key, trace) = server_app("lsp-symbols-restart", false);
-    let mut app = attach(app, key.clone());
+    let mut app = attach(app, key);
     app.open_picker();
     app.overlays.picker.input.set_text("#main");
     app.picker_refresh();
     app.lsp_feature_tick(Instant::now());
     wait_for(&mut app, |app| app.workspace_symbol_row(0).is_some());
-    app.stop_lsp(&key, true);
+    let id = app.editor.active().unwrap().id;
+    assert!(app.restart_attached_lsp(id));
     assert!(app.overlays.picker.hits.is_empty());
     wait_for(&mut app, |app| {
         starts(&trace) == 2 && app.editor.active().unwrap().lsp_attached()
@@ -451,4 +453,114 @@ pub(super) fn text(app: &App) -> String {
         .rope()
         .unwrap()
         .to_string()
+}
+
+/// 未配置外部格式化命令时，Git 提交前自动格式化会回退到已运行且支持格式化的语言服务器，
+/// 同时覆盖已打开文件和未打开文件。
+#[cfg(unix)]
+#[test]
+fn commit_reformat_falls_back_to_lsp_for_open_and_unopened_files() {
+    use crate::app::snapshot::git::git_in;
+
+    let dir = sample_folder("lsp-commit-reformat");
+    if !std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&dir)
+        .status()
+        .is_ok_and(|s| s.success())
+    {
+        let _ = std::fs::remove_dir_all(&dir);
+        return;
+    }
+    git_in(&dir, &["config", "user.email", "test@example.com"]);
+    git_in(&dir, &["config", "user.name", "Test"]);
+    let open_file = dir.join("short.rs");
+    let unopened = dir.join("unopened.rs");
+    std::fs::write(&open_file, "fn main() {\n    println!(\"o\");\n}\n").unwrap();
+    std::fs::write(&unopened, "fn main() {\n    println!(\"u\");\n}\n").unwrap();
+    git_in(&dir, &["add", "."]);
+    git_in(&dir, &["commit", "-q", "-m", "base"]);
+
+    let aux = dir.join(".git");
+    let script = aux.join("fake-ls");
+    let trace = aux.join("messages.jsonl");
+    let uri = winc_lsp::file_uri(&open_file).unwrap();
+    winc_backend::testing::write_script(&script, SERVER);
+
+    let mut app = app_with(&dir, false);
+    app.settings_toggle(winc_layout::Setting::GitModule);
+    app.config.lsp_enabled = Some(true);
+    app.config.lsp_commands.insert(
+        "rust".into(),
+        vec![
+            format!(
+                "\"{}\" \"{uri}\" \"{}\" ok",
+                script.display(),
+                trace.display(),
+            )
+            .into(),
+        ],
+    );
+    app.open_path(&open_file);
+    let open_id = app.editor.active().unwrap().id;
+    app.probe_lsp(open_id, false);
+    let key = ServerKey {
+        root: dir.clone(),
+        program: script,
+        args: vec![uri.into(), trace.clone().into_os_string(), "ok".into()],
+        options: None,
+        user_options: None,
+        overrides: Vec::new(),
+        plugin_env: false,
+        python: None,
+        project: None,
+        env: Vec::new(),
+    };
+    app.enable_lsp(key);
+    wait_for(&mut app, |app| app.editor.active().unwrap().lsp_attached());
+
+    std::fs::write(&open_file, "fn main() {\n    println!(\"o2\");\n}\n").unwrap();
+    std::fs::write(&unopened, "fn main() {\n    println!(\"u2\");\n}\n").unwrap();
+    let _ = app.editor.document_mut(open_id).unwrap().sync_with_disk();
+
+    app.state.commit_reformat = true;
+    app.git_refresh();
+    let status_deadline = Instant::now() + Duration::from_secs(10);
+    while app.git.status.as_ref().is_none_or(|s| s.entries.len() < 2)
+        && Instant::now() < status_deadline
+    {
+        app.poll_git();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(
+        app.git
+            .status
+            .as_ref()
+            .is_some_and(|s| s.entries.len() >= 2),
+        "expected git status to list both modified files"
+    );
+    app.git.commit.message.set_text("lsp format");
+    app.git_commit();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while app.git.commit.busy && Instant::now() < deadline {
+        app.lsp_hub().borrow_mut().drain(None);
+        app.receive_lsp();
+        app.poll_commit();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(
+        std::fs::read_to_string(&open_file)
+            .unwrap()
+            .contains("fn pretty_main()"),
+        "open file should be formatted by LSP"
+    );
+    assert!(
+        std::fs::read_to_string(&unopened)
+            .unwrap()
+            .contains("fn pretty_main()"),
+        "unopened file should be formatted by LSP"
+    );
+    assert_eq!(count(&trace, "textDocument/formatting"), 2);
+    assert_eq!(count(&trace, "textDocument/didClose"), 1);
+    finish_server_fixture(app, dir);
 }

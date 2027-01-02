@@ -436,6 +436,7 @@ impl App {
             }),
             // 遮挡下方但没有按钮的区域，以及没有悬停效果的部件：输入条、顶栏空白、编辑区文字。
             Target::Blocked
+            | Target::PagePopover
             | Target::Prompt
             | Target::TreeFilter
             | Target::TitleBar
@@ -886,15 +887,15 @@ impl App {
         if let Some(action) = hit(&self.hits.placeholder, x, y) {
             return Target::Placeholder(action);
         }
-        if let Some((_, range)) = self.hits.page_popover_at(x, y) {
-            if let Some(index) = range.into_iter().find(|&i| {
+        if let Some(layer) = self.hits.page_popover_at(x, y) {
+            if let Some(index) = layer.controls.clone().find(|&i| {
                 self.hits.plugin_page.get(i).is_some_and(|(rect, _)| {
                     rect.contains(x, y) && self.page_hit_at(i, (x, y)).is_some()
                 })
             }) {
                 return Target::PluginPage(index);
             }
-            return Target::Blocked;
+            return Target::PagePopover;
         }
         if let Some(index) = self
             .hits
@@ -1095,6 +1096,14 @@ impl App {
         self.track_tree_segment();
     }
 
+    /// 窗口坐标 (`x`, `y`) 处插件页面控件在本帧命中范围中的序号。
+    pub(in crate::app) fn page_hit_index(&self, x: f32, y: f32) -> Option<usize> {
+        match self.target_at(x, y) {
+            Target::PluginPage(index) => Some(index),
+            _ => None,
+        }
+    }
+
     /// `(x, y)` 处最上层的部件是否遮挡下方且自身没有右键菜单：卡片、补全列表、工具栏、标题
     /// 列表、在文件中查找的对话框和辅助栏的「搜索」标签，以及输入条。右键点在这些部件上时
     /// 不弹出下方部件的菜单。
@@ -1137,6 +1146,8 @@ pub(super) enum Target {
     ///
     /// 点击时不做任何操作，也不传给下方的部件。
     Blocked,
+    /// 插件页面悬浮弹层中没有控件的位置，左键在这里不起作用。
+    PagePopover,
     /// 提示条上没有按钮的部位，参数是提示的编号；点击时不做任何操作，悬停时推迟提示到期。
     Notice(u64),
     /// 提示条上的按钮，参数是提示的编号。

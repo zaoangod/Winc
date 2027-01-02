@@ -260,7 +260,7 @@ impl App {
     /// 它们；是否正在运行不一定查得到（Windows 上没有前台进程），所以一律确认。
     pub(in crate::app) fn terminal_restart_needs_confirm(&self) -> bool {
         let t = &self.terminal;
-        self.window.handle.is_some()
+        self.window.has_ui()
             && !t.crashed
             && self.config.terminal_confirm_close != Some(false)
             && t.tab()
@@ -507,7 +507,8 @@ impl App {
             if changed {
                 tab.settling = Some((size, now));
             }
-            if tab.size == size || tab.ended.is_some() {
+            // 进程退出后辅助进程仍保留终端缓冲区，尺寸变化时需要重排已有输出。
+            if tab.size == size || tab.ended == Some(TabEnd::Disconnected) {
                 return;
             }
             // 静止之后的单次变化（例如收起侧栏）立即发；仍在变化、或刚变化过时等它稳定。

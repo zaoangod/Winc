@@ -16,6 +16,7 @@ mod cli;
 mod color_scheme;
 mod crash;
 mod credentials;
+mod digest;
 mod elevated;
 mod field;
 mod frame_log;
@@ -449,6 +450,13 @@ pub fn run() {
     let mut winc = Winc::new(Some(event_loop.create_proxy()), template);
     winc.watch_themes(themes_dir);
     let (key, proxy) = winc.reserve();
+    #[cfg(target_os = "macos")]
+    let _visibility = proxy.as_ref().filter(|_| !silent).map(|proxy| {
+        let proxy = proxy.active();
+        macos::watch_app_visibility(move || {
+            let _ = proxy.send_event(app::UserEvent::ApplicationVisibilityChanged);
+        })
+    });
     startup_trace("before_fonts");
     // 字体在建窗口之前加载，界面状态一开始就按真实的字体度量排版。
     let preloaded = match font_loader {

@@ -52,8 +52,8 @@ pub(in crate::app) struct CodePage {
 }
 
 /// 插件页面与终端标签共用的图标。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::app::plugins) enum PageIcon {
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) enum PageIcon {
     /// Winc 内置的线条图标。
     Line(crate::icons::Icon),
     /// 插件目录中的 SVG 图标。

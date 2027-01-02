@@ -33,6 +33,7 @@ mod language;
 mod lifetime;
 mod mailbox;
 mod marks;
+pub(in crate::app::plugins) mod menus;
 pub(in crate::app) mod messages;
 mod navigation;
 pub(in crate::app::plugins) mod nodes;
@@ -753,6 +754,13 @@ impl App {
             fields.extend(version.map(|v| ("version", Json::Number(v as f64))));
             Json::object(fields)
         };
+        let click = |pairs: &[(&str, &str)], modifiers| {
+            let mut params = with_tab(pairs);
+            if let Json::Object(fields) = &mut params {
+                fields.insert("modifiers".into(), editor_keys::modifier_names(modifiers));
+            }
+            params
+        };
         let submit = matches!(event, PageEvent::Submit { .. });
         match event {
             PageEvent::Change {
@@ -760,6 +768,13 @@ impl App {
                 property,
                 value,
             } => {
+                if property == "selected"
+                    && let Some(state) = tab
+                        .and_then(|doc| self.plugin_page_mut(doc))
+                        .and_then(|page| page.view.trees.get_mut(id.as_str()))
+                {
+                    state.sent(&value);
+                }
                 // 定时递增也发送改动，操作权限只在手动改变控件时授予。
                 let mut params = with_tab(&[("page", page), ("id", &id), ("property", property)]);
                 if let Json::Object(fields) = &mut params {
@@ -780,15 +795,25 @@ impl App {
                 }
                 self.code_send(plugin, "winc/click", params);
             }
-            PageEvent::Click(id) => {
+            PageEvent::Click(id, modifiers) => {
                 self.code_interacted(plugin);
-                let params = with_tab(&[("page", page), ("id", &id)]);
+                let params = click(&[("page", page), ("id", &id)], modifiers);
                 self.code_send(plugin, "winc/click", params);
             }
-            PageEvent::ClickItem { id, item } => {
+            PageEvent::ClickItem {
+                id,
+                item,
+                modifiers,
+            } => {
                 self.code_interacted(plugin);
-                let params = with_tab(&[("page", page), ("id", &id), ("item", &item)]);
+                let params = click(&[("page", page), ("id", &id), ("item", &item)], modifiers);
                 self.code_send(plugin, "winc/click", params);
+            }
+            PageEvent::NodeMenu { id, item, entry } => {
+                self.code_interacted(plugin);
+                let mut pairs = vec![("page", page), ("id", &id), ("entry", &entry)];
+                pairs.extend(item.as_deref().map(|item| ("item", item)));
+                self.code_send(plugin, "winc/nodeMenu", with_tab(&pairs));
             }
             // 定位选中项时 Winc 也会展开上级，授权由用户操作的入口给出。
             PageEvent::Expand { id, item, open } => {
@@ -799,9 +824,9 @@ impl App {
                 }
                 self.code_send(plugin, "winc/change", params);
             }
-            PageEvent::ClickUrl(url) => {
+            PageEvent::ClickUrl(url, modifiers) => {
                 self.code_interacted(plugin);
-                let params = with_tab(&[("page", page), ("url", &url)]);
+                let params = click(&[("page", page), ("url", &url)], modifiers);
                 self.code_send(plugin, "winc/click", params);
             }
             PageEvent::SelectionMenu { id, text, node } => {
@@ -810,20 +835,24 @@ impl App {
                 pairs.extend(node.as_deref().map(|node| ("node", node)));
                 self.code_send(plugin, "winc/selectionMenu", with_tab(&pairs));
             }
-            PageEvent::Drop { id, paths, folders } => {
-                self.code_interacted(plugin);
-                let paths = self.code_grant_files(plugin, &paths);
-                if paths.is_empty() && folders.is_empty() {
+            PageEvent::Drop { id, items } => {
+                let paths = self.code_grant_files(plugin, items.files);
+                let groups = [
+                    ("folders", items.folders),
+                    ("remote", items.remote),
+                    ("remoteFolders", items.remote_folders),
+                ];
+                if paths.is_empty() && groups.iter().all(|(_, items)| items.is_empty()) {
                     return;
                 }
+                self.code_interacted(plugin);
                 let mut params = with_tab(&[("page", page), ("id", &id)]);
                 if let Json::Object(fields) = &mut params {
-                    let list = paths.into_iter().map(Json::String).collect();
-                    fields.insert("paths".into(), Json::Array(list));
-                    if !folders.is_empty() {
-                        let folders = folders.iter().map(|f| f.to_string_lossy().into_owned());
-                        let list = folders.map(Json::String).collect();
-                        fields.insert("folders".into(), Json::Array(list));
+                    fields.insert("paths".into(), Json::Array(paths));
+                    for (key, list) in groups {
+                        if !list.is_empty() {
+                            fields.insert(key.into(), Json::Array(list));
+                        }
                     }
                 }
                 self.code_send(plugin, "winc/drop", params);

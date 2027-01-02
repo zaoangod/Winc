@@ -18,6 +18,8 @@ use target::*;
 pub(in crate::app) struct DeferredPress {
     pub(in crate::app) at: (f32, f32),
     target: Target,
+    /// 页面按下时已改变选区，松开时的点击应带上同一组修饰键。
+    modifiers: ModifiersState,
     page: Option<crate::app::plugins::page_input::PageHit>,
     /// 按在页面的树形列表上时所按的项。
     row: Option<crate::app::plugins::page_input::PageItem>,
@@ -26,6 +28,7 @@ pub(in crate::app) struct DeferredPress {
 use std::time::Instant;
 
 use winit::event::{MouseButton, MouseScrollDelta, TouchPhase};
+use winit::keyboard::ModifiersState;
 use winit::window::CursorIcon;
 
 use winc_core::{Lines, Selection};

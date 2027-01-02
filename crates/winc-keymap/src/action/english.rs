@@ -231,6 +231,7 @@ impl Action {
             ClearBookmarks => "Clear Bookmarks",
             Format => "Format Document",
             FormatSelection => "Format Selection",
+            FormatSelectionWith => "Format Selection With...",
             Fix => "Fix All Problems",
             CompareWithClipboard => "Compare with Clipboard",
             CompareWithSaved => "Compare with Saved Version",

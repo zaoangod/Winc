@@ -4,6 +4,20 @@
 
 use super::*;
 
+/// 一个悬浮弹层及绘制它时记录的控件和右键目标。
+pub(crate) struct PagePopover {
+    pub(crate) rect: Rect,
+    pub(crate) controls: std::ops::Range<usize>,
+    pub(crate) contexts: std::ops::Range<usize>,
+}
+
+/// 页面右键命中区域。子节点先于所在容器登记。
+pub(crate) enum PageContext {
+    Menu(std::sync::Arc<str>),
+    Image(crate::app::plugins::pages::MediaSource),
+    Document,
+}
+
 /// 名称后的恢复按钮。悬停或键盘选中时显示完整操作名。
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ResetLink {
@@ -161,14 +175,14 @@ pub struct Hits {
     pub(crate) placeholder: Vec<(Rect, PlaceholderAction)>,
     /// 插件页面中各按钮的位置和标识。
     pub(crate) plugin_page: Vec<(Rect, crate::app::plugins::page_input::PageHit)>,
-    /// 插件页面中悬浮弹层的矩形范围与对应的 `plugin_page` 命中区间，按绘制顺序排列。
-    pub(crate) page_popovers: Vec<(Rect, std::ops::Range<usize>)>,
+    /// 弹层按绘制顺序排列，最后绘制的在最上层。
+    pub(crate) page_popovers: Vec<PagePopover>,
     /// 插件页面中接收放下的文件的输入框和容器，绘制时记录。
     pub(crate) page_drops: Vec<crate::app::plugins::page_input::PageDrop>,
+    /// 插件页面中可见的右键目标。
+    pub(crate) page_contexts: Vec<(Rect, DocumentId, PageContext)>,
     /// 只在指针进入图片时检查其中的热点。
     pub(crate) page_images: Vec<crate::app::plugins::page_input::ImageHit>,
-    /// 插件页面中本帧绘制的可见图片区域，右键菜单据此提供「复制图片」。
-    pub(crate) page_media: Vec<(Rect, DocumentId, crate::app::plugins::pages::MediaSource)>,
     /// 插件页面的树形列表中本帧绘制的各行：所示的项的标识，文字是否没有完整显示。
     pub(crate) page_items: Vec<(std::sync::Arc<str>, bool)>,
     /// 插件页面中比正文列宽、可以横向滚动的表格的位置。
@@ -355,12 +369,11 @@ impl Hits {
     }
 
     /// 返回覆盖窗口坐标 (`x`, `y`) 的最顶层插件悬浮弹层及其命中区间。
-    pub(crate) fn page_popover_at(&self, x: f32, y: f32) -> Option<(Rect, std::ops::Range<usize>)> {
+    pub(crate) fn page_popover_at(&self, x: f32, y: f32) -> Option<&PagePopover> {
         self.page_popovers
             .iter()
             .rev()
-            .find(|(rect, _)| rect.contains(x, y))
-            .cloned()
+            .find(|layer| layer.rect.contains(x, y))
     }
 
     /// 清空全部记录，保留各列表已分配的内存；每帧开始绘制前调用。
@@ -382,8 +395,8 @@ impl Hits {
             plugin_page,
             page_popovers,
             page_drops,
+            page_contexts,
             page_images,
-            page_media,
             page_items,
             page_tables,
             folded,
@@ -485,8 +498,8 @@ impl Hits {
         plugin_page.clear();
         page_popovers.clear();
         page_drops.clear();
+        page_contexts.clear();
         page_images.clear();
-        page_media.clear();
         page_items.clear();
         page_tables.clear();
         folded.clear();

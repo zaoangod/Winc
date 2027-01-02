@@ -2,7 +2,6 @@
 
 use std::borrow::Cow;
 
-use winc_config::Json;
 use winit::event::KeyEvent;
 
 use super::super::pages::{MAX_CODE_TEXT, PageField, code_length, controls::InputKind};
@@ -653,9 +652,8 @@ impl App {
         if typing && page.focused_input().is_none() && !self.ink_typing(doc) {
             self.leave_page_field(doc);
         }
-        for (id, item) in moved {
-            let item = item.map_or(Json::Null, |item| Json::String(item.to_string()));
-            self.queue_page_selection(doc, id, item);
+        for id in moved {
+            self.queue_page_selection(doc, id, None);
         }
     }
 }

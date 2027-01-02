@@ -30,6 +30,8 @@ pub(in crate::app) const WORKSPACE_REQUEST_TIMEOUT: Duration = Duration::from_se
 pub(super) enum Lane {
     /// 定义和引用共享跳转位置。
     Navigation,
+    /// 按住修饰键悬停时的定义预取，不取消显式跳转。
+    PrefetchDefinition,
     /// 查询鼠标或光标处的说明。
     Hover,
     /// 查询当前调用的签名。
@@ -162,6 +164,8 @@ pub(super) enum Feature {
         /// 发起请求时光标所在的名字。
         name: String,
     },
+    /// 按住修饰键悬停时预取定义。
+    PrefetchDefinition(super::prefetch::PrefetchKey),
     /// 查询代码框中名字的定义。
     BoxDefinition,
     /// 重命名代码框中的符号，附带发出请求时服务器已收到的各文档的版本。
@@ -186,6 +190,7 @@ impl Feature {
             Self::Navigate { .. } | Self::BoxDefinition | Self::SwitchSourceHeader => {
                 Lane::Navigation
             }
+            Self::PrefetchDefinition(_) => Lane::PrefetchDefinition,
             Self::Hover => Lane::Hover,
             Self::Signature => Lane::Signature,
             Self::Completion => Lane::Completion,
@@ -246,6 +251,7 @@ impl Feature {
             }
             | Self::Signature
             | Self::Navigate { .. }
+            | Self::PrefetchDefinition(_)
             | Self::Symbols
             | Self::Folding => Mode::One { retry: true },
             _ => Mode::One { retry: false },
@@ -451,6 +457,7 @@ impl App {
             self.cancel_lsp_rename();
             self.caches.sticky_cache.clear();
             self.outline_source_changed();
+            self.lsp.prefetch.clear();
         }
     }
 
@@ -483,7 +490,6 @@ impl App {
             highlights |= caps.interactive.highlights;
             None::<()>
         });
-        hover |= self.lsp.boxes.shown();
         if let Some(id) = self.code_box_document() {
             (signature, completion) = (false, false);
             self.lsp_find_in(id, |_, caps| {
@@ -503,9 +509,7 @@ impl App {
             || self.manifest_active()
             || self.completion_plugin_declared()
             || self.lsp.completion.active();
-        let a = (hover || self.config.preview_images_on_hover == Some(true))
-            .then(|| self.lsp_hover_tick(now, hover))
-            .flatten();
+        let a = self.lsp_hover_tick(now, hover);
         let b = signature.then(|| self.lsp_signature_tick(now)).flatten();
         let c = completion_active
             .then(|| self.lsp_completion_tick(now))
@@ -527,6 +531,7 @@ impl App {
         let m = self.lsp_expand_tick(now);
         let l = linked.then(|| self.lsp_linked_tick(now)).flatten();
         let n = highlights.then(|| self.lsp_highlight_tick(now)).flatten();
+        let o = self.lsp_prefetch_tick(now);
         a.into_iter()
             .chain(self.hover_plugin_tick(now))
             .chain(b)
@@ -542,6 +547,7 @@ impl App {
             .chain(l)
             .chain(m)
             .chain(n)
+            .chain(o)
             .chain(manifest)
             .min()
     }
@@ -552,6 +558,15 @@ impl App {
         id: DocumentId,
         mut f: impl FnMut(&ServerKey, &Capabilities) -> Option<R>,
     ) -> Option<R> {
+        self.find_attached_lsp(id, |key, caps, _| f(key, caps))
+    }
+
+    /// 只访问本窗口已向服务器登记的文档，同时提供登记时的 URI。
+    fn find_attached_lsp<R>(
+        &self,
+        id: DocumentId,
+        mut f: impl FnMut(&ServerKey, &Capabilities, &str) -> Option<R>,
+    ) -> Option<R> {
         let hub = self.link.shared.lsp.borrow();
         if !hub.running() {
             return None;
@@ -561,7 +576,7 @@ impl App {
             let server = hub.get(key).filter(|server| !server.stopping)?;
             let sent = self.lsp.sessions.get(key)?.documents.get(&doc.id)?;
             doc.lsp_attached_to(sent.server).then_some(())?;
-            f(key, server.caps.as_deref()?)
+            f(key, server.caps.as_deref()?, &sent.uri)
         })
     }
 
@@ -848,6 +863,11 @@ impl App {
         {
             return;
         }
+        if let Feature::PrefetchDefinition(prefetch_key) = pending.feature
+            && !self.lsp.prefetch.accepts_reply(prefetch_key)
+        {
+            return;
+        }
         if self.resend_content_modified(&key, &pending, &result) {
             return;
         }
@@ -1106,6 +1126,10 @@ impl App {
             }
             return;
         }
+        if let Feature::PrefetchDefinition(prefetch_key) = pending.feature {
+            self.lsp_prefetch_definition_result(key, wake, encoding, prefetch_key, result);
+            return;
+        }
         if in_diff && !self.code_box_owner(pending.doc)
             || !self
                 .shown_document(pending.doc)
@@ -1115,6 +1139,7 @@ impl App {
         }
         match pending.feature {
             Feature::Navigate { .. }
+            | Feature::PrefetchDefinition(_)
             | Feature::Calls { .. }
             | Feature::SemanticFull
             | Feature::SemanticRange(_)
@@ -1193,6 +1218,8 @@ impl App {
             Feature::Hover => {
                 if let Ok(Response::Hover(hover)) = result {
                     self.lsp_hover_result(wake, encoding, hover);
+                } else {
+                    self.lsp_hover_failed(wake);
                 }
             }
 

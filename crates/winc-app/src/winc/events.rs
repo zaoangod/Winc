@@ -7,7 +7,9 @@ use winit::event_loop::ControlFlow;
 impl ApplicationHandler<Envelope> for Winc {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         for slot in &mut self.windows {
-            slot.app.resumed(event_loop);
+            if !slot.app.window.hidden {
+                slot.app.resumed(event_loop);
+            }
         }
         self.sync_plugin_watch();
         self.after_event(event_loop);
@@ -22,6 +24,15 @@ impl ApplicationHandler<Envelope> for Winc {
                 let key = self.new_window(event_loop, None, None, true);
                 if let Some(app) = key.and_then(|key| self.by_key(key)) {
                     app.raise();
+                }
+            }
+            #[cfg(target_os = "macos")]
+            UserEvent::ApplicationVisibilityChanged => {
+                for slot in &mut self.windows {
+                    if !slot.app.window.hidden && slot.app.system_window().is_some() {
+                        slot.app
+                            .user_event(event_loop, UserEvent::ApplicationVisibilityChanged);
+                    }
                 }
             }
             UserEvent::UpdateFound(version) => {

@@ -80,7 +80,7 @@ fn update_all_advances_past_plugin_blocked_by_dirty_pages() {
 
 #[test]
 fn code_plugin_prepare_checks_manifest_kind_bom_and_binary_repository() {
-    use sha2::{Digest, Sha256};
+    use crate::digest::sha256;
     use std::collections::BTreeMap;
     use winc_config::{
         Json,
@@ -92,13 +92,10 @@ fn code_plugin_prepare_checks_manifest_kind_bom_and_binary_repository() {
     let commit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     let build = |id: &str, repository: &str, official: bool, kind: &str, manifest: &[u8]| {
         let mut files = BTreeMap::new();
-        files.insert(
-            "plugin.json".to_owned(),
-            Json::String(format!("{:x}", Sha256::digest(manifest))),
-        );
+        files.insert("plugin.json".to_owned(), Json::String(sha256(manifest)));
         let mut map = Json::Object(files).write(0);
         map.push('\n');
-        let digest = format!("{:x}", Sha256::digest(map.as_bytes()));
+        let digest = sha256(&map);
         let (_, repo_name) = repository.split_once('/').unwrap();
         let index_json = format!(
             r#"{{

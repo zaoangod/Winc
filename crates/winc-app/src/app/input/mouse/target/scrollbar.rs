@@ -34,7 +34,7 @@ impl App {
         if self.plugins.is_some()
             && let Some(doc) = self.page_at(x, y).or_else(|| self.docked_page_at(x, y))
         {
-            let popover = self.hits.page_popover_at(x, y).map(|(rect, _)| rect);
+            let popover = self.hits.page_popover_at(x, y).map(|layer| layer.rect);
             let (revision, view, ..) = self.page_hit_stamp(doc);
             return self
                 .preview

@@ -638,7 +638,7 @@ impl App {
             PickerMode::Locations(_) => return self.location_picker_refresh(),
             PickerMode::Folders => return self.folder_picker_refresh(),
             PickerMode::Snippets => return self.snippet_picker_refresh(),
-            PickerMode::Languages => return self.language_picker_refresh(),
+            PickerMode::Languages(_) => return self.language_picker_refresh(),
             PickerMode::WslDistros => {
                 let query = self.overlays.picker.input.text();
                 self.overlays.picker.hits =
@@ -1011,7 +1011,7 @@ impl App {
             PickerMode::Locations(_) => return self.location_picker_accept(),
             PickerMode::Folders => return self.folder_picker_accept(),
             PickerMode::Snippets => return self.snippet_picker_accept(),
-            PickerMode::Languages => return self.language_picker_accept(),
+            PickerMode::Languages(_) => return self.language_picker_accept(),
             PickerMode::WslDistros => return self.wsl_picker_accept(),
             PickerMode::Python(_) => return self.python_picker_accept(),
             PickerMode::TerminalDirs(_) => return self.terminal_dirs_accept(),
@@ -1177,6 +1177,15 @@ pub(crate) struct TabWindows {
     pub(crate) rows: Vec<(WindowKey, String)>,
 }
 
+/// 语言选择器的用途。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LanguagePick {
+    /// 更改当前文档的语言。
+    Document,
+    /// 选择一种语言来格式化当前选区，不改变文档本身的语言。
+    FormatSelection,
+}
+
 /// 面板一次只持有一种列表。
 #[derive(Default)]
 pub(in crate::app) enum PickerMode {
@@ -1194,7 +1203,7 @@ pub(in crate::app) enum PickerMode {
     /// 最近的文件。
     RecentFiles,
     /// 语言。
-    Languages,
+    Languages(LanguagePick),
     /// WSL 发行版。
     WslDistros,
     /// 代码片段。
@@ -1278,7 +1287,14 @@ impl Picker {
     }
     /// 是否列出语言。
     pub(crate) fn languages(&self) -> bool {
-        matches!(self.mode, PickerMode::Languages)
+        matches!(self.mode, PickerMode::Languages(_))
+    }
+    /// 语言选择器的用途；未处于语言选择模式时为 `None`。
+    pub(crate) fn language_pick(&self) -> Option<LanguagePick> {
+        match self.mode {
+            PickerMode::Languages(pick) => Some(pick),
+            _ => None,
+        }
     }
     /// 是否列出 WSL 发行版。
     pub(crate) fn wsl_distros(&self) -> bool {
@@ -1375,6 +1391,7 @@ impl Picker {
 }
 
 /// 快速打开面板与位置浮窗的状态：文件索引、查询、结果列表，以及符号、位置、分支等列表模式。
+#[derive(Default)]
 pub struct Picker {
     /// 工作区中各文件的路径与匹配用的索引。
     pub(crate) index: FileIndex,
@@ -1445,42 +1462,4 @@ pub struct Picker {
     pub(crate) places_in: Option<crate::app::animation::Clock>,
     /// 位置浮窗关闭后的淡出状态；不在淡出时为 `None`。
     pub(crate) places_out: Option<PlacesGhost>,
-}
-
-impl Default for Picker {
-    fn default() -> Self {
-        Picker {
-            index: FileIndex::default(),
-            open: false,
-            doc: None,
-            input: TextField::default(),
-            hits: Vec::new(),
-            selected: 0,
-            source: None,
-            default: None,
-            recent: 0,
-            goto: None,
-            stale: false,
-            scroll: 0.0,
-            symbols: None,
-            mode: PickerMode::Text,
-            bookmark_digest: 0,
-            preview: Default::default(),
-            log_choices: None,
-            tab_windows: None,
-            form_branch_folders: Default::default(),
-            filtered_branch_folders: Default::default(),
-            anchor: GitAnchor::Branch,
-            compare_file: None,
-            height: None,
-            motion: None,
-            fold: None,
-            card: Default::default(),
-            places_bottom: None,
-            places_frame: None,
-            places_wheel: 0.0,
-            places_in: None,
-            places_out: None,
-        }
-    }
 }

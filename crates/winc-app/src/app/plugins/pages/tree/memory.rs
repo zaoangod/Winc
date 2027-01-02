@@ -129,6 +129,7 @@ impl NodeKind {
                     }
             }
             Self::Tree(tree) => tree.bytes(),
+            Self::Box { menu, .. } => crate::app::plugins::code::menus::page_bytes(menu),
             _ => 0,
         }
     }

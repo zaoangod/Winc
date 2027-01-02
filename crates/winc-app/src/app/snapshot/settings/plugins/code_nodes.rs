@@ -151,7 +151,7 @@ fn page_close_delivers_pending_edits_once_in_order() {
         .position(|(_, h)| h.kind == HitKind::Toggle)
         .unwrap();
     for _ in 0..3 {
-        app.click_page_button(toggle);
+        app.click_page_button(toggle, Default::default());
     }
     let input = &mut app.plugin_page_mut(doc).unwrap().inputs[0];
     input.field.set_text("last");
@@ -419,7 +419,7 @@ fn pasting_an_image_into_an_accepting_input_sends_it_to_the_plugin() {
         .unwrap();
     let rect = app.hits.plugin_page[at].0;
     app.pointer.mouse = (rect.x + 1.0, rect.y + 1.0);
-    app.click_page_button(at);
+    app.click_page_button(at, Default::default());
     app.wait_page_files("acme.a");
     let events = sent(&mut app);
     assert_eq!(events.len(), 2);
@@ -502,10 +502,12 @@ fn tree_leaf(id: &str) -> Json {
 
 /// 本帧列表中各行的标识和中心。
 fn tree_rows(app: &App) -> Vec<(String, (f32, f32))> {
-    (app.hits.plugin_page.iter().enumerate())
-        .filter_map(|(index, (rect, _))| {
+    app.hits
+        .plugin_page
+        .iter()
+        .filter_map(|(rect, hit)| {
             let at = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
-            let (_, _, item) = app.page_tree_row(index, at)?;
+            let (_, _, item) = app.page_tree_row(hit)?;
             Some((item.to_string(), at))
         })
         .collect()
@@ -621,6 +623,133 @@ fn tree_click_never_lands_on_another_item() {
     delete_for_test(&dir).unwrap();
 }
 
+/// 初始选中 a 的多选列表。
+fn multi_tree(ids: &[&str]) -> Json {
+    let items = ids.iter().map(|id| tree_leaf(id)).collect();
+    node(
+        "tree",
+        &[
+            ("id", text("tree")),
+            ("items", Json::Array(items)),
+            ("selected", Json::Array(vec![text("a")])),
+        ],
+    )
+}
+
+/// 松开鼠标前放开主修饰键，点击仍是增减选区。刷新时不能把已取消的行当作选区。
+#[test]
+fn tree_refresh_never_reselects_a_toggled_off_row() {
+    let (mut app, dir) = page_app("plugin-tree-toggle");
+    render_nodes(&mut app, vec![multi_tree(&["a", "b"])]);
+    paint(&mut app);
+    app.pointer.mouse = tree_rows(&app)[1].1;
+    app.pointer.modifiers = command_modifiers();
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_up(MouseButton::Left);
+    assert_eq!(
+        tree_events(&mut app),
+        [r#"selected - ["a","b"]"#, "click b"]
+    );
+
+    app.on_mouse_down(MouseButton::Left);
+    app.pointer.modifiers = Default::default();
+    app.on_mouse_up(MouseButton::Left);
+    let messages = sent_messages(&mut app);
+    let click = messages
+        .iter()
+        .find(|m| m.get("method") == Some(&text("winc/click")))
+        .unwrap();
+    let key = if cfg!(target_os = "macos") {
+        "meta"
+    } else {
+        "ctrl"
+    };
+    assert_eq!(
+        click.get("params").unwrap().get("modifiers"),
+        Some(&Json::Array(vec![text(key)]))
+    );
+    update_node(&mut app, "tree", multi_tree(&["b"]));
+    assert_eq!(tree_events(&mut app), ["selected - []"]);
+    delete_for_test(&dir).unwrap();
+}
+
+/// 分批出现的行沿用插件的多选。菜单打开后收起上级，旧菜单不能再操作隐藏的行。
+#[test]
+fn collapsing_a_tree_invalidates_the_open_child_menu() {
+    use crate::app::input::context_menu::MenuTarget;
+
+    let (mut app, dir) = page_app("plugin-tree-menu");
+    let doc = app.editor.active().unwrap().id;
+    let show = |app: &mut App, open, loaded| {
+        let mut children = vec![tree_leaf("a")];
+        if loaded {
+            children.push(Json::object([
+                ("id", text("b")),
+                ("text", text("B")),
+                ("menu", text("row")),
+            ]));
+        }
+        let entry = Json::object([("id", text("remove")), ("title", text("Remove"))]);
+        render_nodes(
+            app,
+            vec![node(
+                "tree",
+                &[
+                    ("id", text("tree")),
+                    (
+                        "items",
+                        Json::Array(vec![tree_item("p", Some(open), children)]),
+                    ),
+                    ("selected", Json::Array(vec![text("a"), text("b")])),
+                    ("menus", Json::object([("row", Json::Array(vec![entry]))])),
+                ],
+            )],
+        );
+        paint(app);
+    };
+    show(&mut app, true, false);
+    show(&mut app, true, true);
+    let (x, y) = tree_rows(&app)[2].1;
+    let Some(MenuTarget::PageNode(menu)) = app.page_context_target(doc, x, y) else {
+        panic!("missing tree menu");
+    };
+    assert!(tree_events(&mut app).is_empty());
+    show(&mut app, false, true);
+    assert_eq!(tree_events(&mut app), [r#"selected - ["p"]"#]);
+    app.page_menu_chosen(&menu, 0);
+    assert!(
+        !sent_messages(&mut app)
+            .iter()
+            .any(|m| m.get("method") == Some(&text("winc/nodeMenu")))
+    );
+    delete_for_test(&dir).unwrap();
+}
+
+/// 附件尚在处理时重绘列表，不能把失效的多选和点击发给新列表。
+#[test]
+fn deferred_tree_events_drop_removed_items() {
+    let (mut app, dir) = page_app("plugin-tree-deferred");
+    let doc = app.editor.active().unwrap().id;
+    let input = node(
+        "input",
+        &[("id", text("msg")), ("images", Json::Bool(true))],
+    );
+    render_nodes(&mut app, vec![input, multi_tree(&["a", "b"])]);
+    paint(&mut app);
+    app.focus_page_field(doc, "msg".into());
+    app.clipboard.copied_image = Some(vec![0x89, b'P', b'N', b'G']);
+    app.paste();
+    app.pointer.mouse = tree_rows(&app)[1].1;
+    app.pointer.modifiers = command_modifiers();
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_up(MouseButton::Left);
+    assert!(tree_events(&mut app).is_empty());
+    update_node(&mut app, "tree", multi_tree(&["a"]));
+    app.wait_page_files("acme.a");
+    assert_eq!(tree_events(&mut app), [r#"selected - ["a"]"#]);
+    delete_for_test(&dir).unwrap();
+}
+
 /// 在同一块中追加足够多的行，让更新后的页面需要分帧排版。
 fn render_long_box(app: &mut App, mut children: Vec<Json>) {
     children.extend(std::iter::repeat_n(node("separator", &[]), 600));
@@ -656,7 +785,7 @@ fn a_visible_old_option_cannot_select_its_replacement() {
             .iter()
             .position(|(_, hit)| matches!(hit.kind, HitKind::Option(1, _)))
             .unwrap();
-        app.click_page_button(index);
+        app.click_page_button(index, Default::default());
         assert_eq!(
             app.plugin_page(doc).unwrap().option_cursor("mode"),
             Some(expected)

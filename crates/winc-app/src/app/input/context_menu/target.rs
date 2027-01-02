@@ -26,6 +26,8 @@ pub enum MenuTarget {
     ),
     /// 点击插件的标注后弹出的菜单。
     PluginNotes(std::sync::Arc<crate::app::plugins::code::NoteMenu>),
+    /// 插件页面中节点的右键菜单。
+    PageNode(std::sync::Arc<crate::app::plugins::page_input::NodeMenu>),
     /// 插件列表顶部的「添加插件」菜单。
     InstallPlugin,
     /// 插件列表顶部的分类筛选菜单。
